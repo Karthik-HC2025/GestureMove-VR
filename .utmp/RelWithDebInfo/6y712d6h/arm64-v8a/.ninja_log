@@ -1,0 +1,10 @@
+# ninja log v5
+39	1712	8052868228195999	GameActivity/CMakeFiles/game.dir/UGAInputKeyEvent.cpp.o	8489bf79e76c5e7c
+28	1737	8052868228269028	GameActivity/CMakeFiles/game.dir/UGAEntry.cpp.o	fc6e0bc42b1a3d0d
+7	1741	8052868228341255	GameActivity/CMakeFiles/game.dir/UGAConfiguration.cpp.o	72ed29e0596ee2f4
+47	1745	8052868228450643	GameActivity/CMakeFiles/game.dir/UGAInputMotionEvent.cpp.o	df2f15ef0f24e060
+0	1766	8052868228799350	GameActivity/CMakeFiles/game.dir/UGADebug.cpp.o	a24a7df286b985fe
+57	1820	8052868229362468	GameActivity/CMakeFiles/game.dir/UGASoftKeyboard.cpp.o	71d83be60414272d
+21	1997	8052868231162566	GameActivity/CMakeFiles/game.dir/UGAInput.cpp.o	5435389da879f28d
+14	2114	8052868232268221	GameActivity/CMakeFiles/game.dir/UGAApplication.cpp.o	922cd86ae7f27a5d
+2115	2253	8052868233686144	C:/Karthik HC/projects/Learning VR/GestureMove-VR/Library/Bee/Android/Prj/IL2CPP/Gradle/unityLibrary/build/intermediates/cxx/RelWithDebInfo/6y712d6h/obj/arm64-v8a/libgame.so	7b92e189415fd9b5

@@ -1,0 +1,5 @@
+C:/Karthik HC/projects/Learning VR/GestureMove-VR/.utmp/RelWithDebInfo/6y712d6h/arm64-v8a/CMakeFiles/edit_cache.dir
+C:/Karthik HC/projects/Learning VR/GestureMove-VR/.utmp/RelWithDebInfo/6y712d6h/arm64-v8a/CMakeFiles/rebuild_cache.dir
+C:/Karthik HC/projects/Learning VR/GestureMove-VR/.utmp/RelWithDebInfo/6y712d6h/arm64-v8a/GameActivity/CMakeFiles/game.dir
+C:/Karthik HC/projects/Learning VR/GestureMove-VR/.utmp/RelWithDebInfo/6y712d6h/arm64-v8a/GameActivity/CMakeFiles/edit_cache.dir
+C:/Karthik HC/projects/Learning VR/GestureMove-VR/.utmp/RelWithDebInfo/6y712d6h/arm64-v8a/GameActivity/CMakeFiles/rebuild_cache.dir

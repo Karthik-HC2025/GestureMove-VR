@@ -5,10 +5,11 @@ using UnityEngine.XR.Hands;
 namespace UnityEngine.XR.Hands.Samples.GestureSample
 {
     /// <summary>
-    /// Coordinates all tap actions on the index middle joint:
-    /// - Hand Vertical (Thumbs-Up): Pinch & Hold (1.0s) to walk (stops immediately on release). Single-Tap toggles teleport ray.
-    /// - Hand Palm-Down (Horizontal): Single-Tap snap turns Left.
-    /// - Hand Palm-Up (Horizontal): Single-Tap snap turns Right.
+    /// Coordinates all gesture tap and hold actions:
+    /// - Single-Tap (Vertical pose): Toggles teleport ray (buffer-delayed to avoid conflicts).
+    /// - Double-Tap & Hold (Vertical pose, within 3.0s): Triggers continuous walk locomotion.
+    /// - Palm-Down Tap: Snap turns Left.
+    /// - Palm-Up Tap: Snap turns Right.
     /// </summary>
     public class PinchTapTeleportController : MonoBehaviour
     {
@@ -43,26 +44,30 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
         [Tooltip("Toggle this checkbox if left/right turns are swapped on your headset/rig.")]
         private bool m_ReverseTurnDirections = false;
 
-        [Header("Cooldown & Debounce")]
+        [Header("Cooldown & Buffer")]
         [SerializeField]
         [Tooltip("Minimum time in seconds between consecutive taps to prevent rapid double-clicks.")]
         private float m_TapCooldown = 0.25f; // 250 ms cooldown
 
         [SerializeField]
-        [Tooltip("Number of consecutive frames a pinch must be held to register (filters out jitter).")]
+        [Tooltip("Delay in seconds to wait before executing a single-tap, to see if a second tap is starting.")]
+        private float m_SingleTapBufferTime = 0.3f; // 300 ms window to detect double-tap walk
+
+        [SerializeField]
+        [Tooltip("Double tap window in seconds for forward walking sequence.")]
+        private float m_DoubleTapTimeWindow = 3.0f; // 3.0 seconds
+
+        [SerializeField]
+        [Tooltip("Number of consecutive frames a pinch must be held to register.")]
         private int m_DebounceFrames = 3;
 
         [SerializeField]
-        [Tooltip("Number of consecutive frames a release must be held to register (filters out jitter).")]
-        private int m_ReleaseDebounceFrames = 10;
+        [Tooltip("Number of consecutive frames a release must be held to register.")]
+        private int m_ReleaseDebounceFrames = 3; // Reduced to 3 frames for fast double-taps
 
         [SerializeField]
         [Tooltip("Number of consecutive frames to allow tracking loss before releasing the pinch.")]
         private int m_MaxTrackLossFrames = 10;
-
-        [SerializeField]
-        [Tooltip("Time in seconds of continuous holding to trigger the walk movement.")]
-        private float m_HoldDurationThreshold = 1.0f; // 1.0 second hold
 
         [Header("Unified Events Routing")]
         [Tooltip("Fires on single-tap in vertical state to execute teleportation.")]
@@ -85,7 +90,6 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
 
         private bool m_IsPinching = false;
         private bool m_RayIsActive = false;
-        private bool m_HasReleasedOnce = false;
         
         // Debounce counters
         private int m_PinchFrameCount = 0;
@@ -98,6 +102,13 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
         private float m_LastLogTime = 0f;
         private float m_PressStartTime = 0f;
         private bool m_HoldActionTriggered = false;
+
+        // Double-Tap & Hold walk state machine
+        private bool m_HasFirstTapReleased = false;
+        private float m_LastReleaseTime = 0f;
+        private bool m_IsDoubleTapHoldActive = false;
+        private bool m_IsVerticalPoseActive = false;
+        private float m_RayActivatedTime = 0f;
 
         void Awake()
         {
@@ -116,15 +127,7 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
 
             if (m_HandTrackingEvents == null)
             {
-                Debug.LogError("[PinchTapTeleportController] ERROR: Hand Tracking Events reference is NULL! You MUST assign it in the Inspector for this script to work.", this);
-            }
-            else if (!m_HandTrackingEvents.gameObject.activeInHierarchy)
-            {
-                Debug.LogError($"[PinchTapTeleportController] ERROR: Hand Tracking Events GameObject '{m_HandTrackingEvents.gameObject.name}' is DISABLED in the Hierarchy! Please enable it.", this);
-            }
-            else
-            {
-                Debug.Log($"[PinchTapTeleportController] Successfully initialized and listening to events on '{m_HandTrackingEvents.gameObject.name}'.");
+                Debug.LogError("[PinchTapTeleportController] ERROR: Hand Tracking Events reference is NULL!", this);
             }
         }
 
@@ -148,19 +151,23 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
 
         public void ResetState()
         {
-            if (m_HoldActionTriggered)
+            CancelScheduledSingleTap();
+            if (m_HoldActionTriggered || m_IsDoubleTapHoldActive)
             {
                 TriggerStopWalk();
             }
 
             m_IsPinching = false;
             m_RayIsActive = false;
-            m_HasReleasedOnce = false;
             m_PinchFrameCount = 0;
             m_ReleaseFrameCount = 0;
             m_TrackLossFrameCount = 0;
             m_WasHandTrackedLastFrame = false;
             m_HoldActionTriggered = false;
+            m_HasFirstTapReleased = false;
+            m_LastReleaseTime = 0f;
+            m_IsDoubleTapHoldActive = false;
+
             if (m_TeleportRay != null)
             {
                 m_TeleportRay.SetActive(false);
@@ -174,13 +181,6 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
             {
                 return true;
             }
-
-            var distalJoint = hand.GetJoint(XRHandJointID.ThumbDistal);
-            if (distalJoint.TryGetPose(out pose) && pose.position.sqrMagnitude >= 0.0001f)
-            {
-                return true;
-            }
-
             return false;
         }
 
@@ -191,19 +191,6 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
             {
                 return true;
             }
-
-            var dipJoint = hand.GetJoint(XRHandJointID.IndexDistal);
-            if (dipJoint.TryGetPose(out pose) && pose.position.sqrMagnitude >= 0.0001f)
-            {
-                return true;
-            }
-
-            var mcpJoint = hand.GetJoint(XRHandJointID.IndexProximal);
-            if (mcpJoint.TryGetPose(out pose) && pose.position.sqrMagnitude >= 0.0001f)
-            {
-                return true;
-            }
-
             return false;
         }
 
@@ -212,7 +199,6 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
             if (m_HandTrackingEvents.handIsTracked != m_WasHandTrackedLastFrame)
             {
                 m_WasHandTrackedLastFrame = m_HandTrackingEvents.handIsTracked;
-                Debug.Log($"[PinchTapTeleportController] Hand Tracked State Changed: {m_WasHandTrackedLastFrame}");
             }
 
             if (!m_HandTrackingEvents.handIsTracked)
@@ -233,12 +219,6 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
 
                 float distance = Vector3.Distance(thumbPose.position, indexIntermediatePose.position);
 
-                if (Time.time - m_LastLogTime > 1.0f)
-                {
-                    Debug.Log($"[Tap Sensor Debug] Dist: {(distance * 100f):F1} cm | Target: {(m_PinchThreshold * 100f):F1} cm | Release Target: {(m_ReleaseThreshold * 100f):F1} cm");
-                    m_LastLogTime = Time.time;
-                }
-
                 if (!m_IsPinching && distance <= m_PinchThreshold)
                 {
                     isPinchingNow = true;
@@ -252,24 +232,26 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
                     isPinchingNow = false;
                 }
 
-                bool isVertical = false;
+                m_IsVerticalPoseActive = false;
                 var palmJoint = hand.GetJoint(XRHandJointID.Palm);
                 Pose palmPose;
                 if (palmJoint.TryGetPose(out palmPose))
                 {
                     Vector3 palmNormal = palmPose.rotation * Vector3.up;
                     float dot = Vector3.Dot(palmNormal.normalized, Vector3.up);
-                    isVertical = (dot >= m_LeftTurnDotThreshold && dot <= m_RightTurnDotThreshold);
+                    m_IsVerticalPoseActive = (dot >= m_LeftTurnDotThreshold && dot <= m_RightTurnDotThreshold);
                 }
 
-                // Check for hold threshold to start walking
-                if (m_IsPinching && isVertical && !m_HoldActionTriggered)
+                // Auto-Deactivate ray on gesture drop or tracking loss
+                if (m_RayIsActive && (!m_IsVerticalPoseActive))
                 {
-                    if (Time.time - m_PressStartTime >= m_HoldDurationThreshold)
-                    {
-                        m_HoldActionTriggered = true;
-                        TriggerStartWalk();
-                    }
+                    DeactivateRay();
+                }
+
+                // Auto-Deactivate ray on 10s timeout
+                if (m_RayIsActive && (Time.time - m_RayActivatedTime >= 10.0f))
+                {
+                    DeactivateRay();
                 }
             }
             else
@@ -281,9 +263,22 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
             ProcessPinchState(isPinchingNow);
         }
 
+        private void DeactivateRay()
+        {
+            if (m_RayIsActive)
+            {
+                m_RayIsActive = false;
+                if (m_TeleportRay != null)
+                {
+                    m_TeleportRay.SetActive(false);
+                }
+                Debug.Log("[Locomotion] Teleport ray deactivated.");
+            }
+        }
+
         private void TriggerStartWalk()
         {
-            Debug.Log("Pinch Hold Event: Vertical hold threshold reached -> Walk Started");
+            Debug.Log("[Locomotion] Vertical Double-Tap Hold -> Walk Started");
             OnWalkStarted?.Invoke();
             OnDoubleTapWalkToggle?.Invoke();
 
@@ -296,7 +291,7 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
 
         private void TriggerStopWalk()
         {
-            Debug.Log("Pinch Hold Event: Pinch released -> Walk Stopped");
+            Debug.Log("[Locomotion] Walk Stopped");
             OnWalkStopped?.Invoke();
 
             var moveForward = FindFirstObjectByType<GestureMoveForward>();
@@ -308,13 +303,18 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
 
         private void HandleTrackingLoss()
         {
-            if (m_IsPinching || m_HoldActionTriggered)
+            if (m_IsPinching || m_IsDoubleTapHoldActive || m_HoldActionTriggered)
             {
                 m_TrackLossFrameCount++;
                 if (m_TrackLossFrameCount >= m_MaxTrackLossFrames)
                 {
                     ProcessPinchState(false);
                 }
+            }
+
+            if (m_RayIsActive)
+            {
+                DeactivateRay();
             }
         }
 
@@ -329,8 +329,35 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
                 {
                     m_IsPinching = true;
                     m_PressStartTime = Time.time;
-                    m_HoldActionTriggered = false;
-                    Debug.Log("Pinch Gesture Started.");
+
+                    // Cancel pending single tap only if ray is not active
+                    if (!m_RayIsActive)
+                    {
+                        CancelScheduledSingleTap();
+                    }
+
+                    if (m_IsVerticalPoseActive && !m_RayIsActive)
+                    {
+                        if (m_HasFirstTapReleased && (Time.time - m_LastReleaseTime <= m_DoubleTapTimeWindow))
+                        {
+                            m_IsDoubleTapHoldActive = true;
+                            m_HoldActionTriggered = true;
+                            m_HasFirstTapReleased = false; // Reset sequence
+                            TriggerStartWalk(); // Start walking instantly on the second pinch!
+                        }
+                        else
+                        {
+                            m_IsDoubleTapHoldActive = false;
+                            m_HoldActionTriggered = false;
+                        }
+                    }
+                    else
+                    {
+                        // If not vertical, instantly clear double tap sequence to prevent misbehavior
+                        m_IsDoubleTapHoldActive = false;
+                        m_HoldActionTriggered = false;
+                        m_HasFirstTapReleased = false;
+                    }
                 }
             }
             else
@@ -342,31 +369,53 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
                 {
                     m_IsPinching = false;
                     
-                    if (m_HoldActionTriggered)
+                    if (m_HoldActionTriggered || m_IsDoubleTapHoldActive)
                     {
+                        m_IsDoubleTapHoldActive = false;
                         m_HoldActionTriggered = false;
                         TriggerStopWalk();
+                        m_HasFirstTapReleased = false; // Reset sequence
                     }
                     else
                     {
-                        float holdDuration = Time.time - m_PressStartTime;
-                        if (m_HasReleasedOnce && holdDuration < m_HoldDurationThreshold)
+                        if (m_RayIsActive)
                         {
-                            OnTapRelease();
+                            // Instant execution for the second tap (Teleport) - no 0.3s delay!
+                            ExecuteScheduledSingleTap();
+                            m_HasFirstTapReleased = false;
+                        }
+                        else
+                        {
+                            if (m_IsVerticalPoseActive)
+                            {
+                                m_LastReleaseTime = Time.time;
+                                m_HasFirstTapReleased = true;
+                                ScheduleSingleTap();
+                            }
+                            else
+                            {
+                                // If released outside vertical pose (e.g. Snap Turns), do not flag as walk sequence
+                                m_HasFirstTapReleased = false;
+                                ExecuteScheduledSingleTap();
+                            }
                         }
                     }
-                    
-                    m_HasReleasedOnce = true;
-                    Debug.Log("Pinch Gesture Released.");
-                }
-                else if (m_ReleaseFrameCount >= m_ReleaseDebounceFrames && !m_IsPinching && !m_HasReleasedOnce)
-                {
-                    m_HasReleasedOnce = true;
                 }
             }
         }
 
-        private void OnTapRelease()
+        private void ScheduleSingleTap()
+        {
+            CancelScheduledSingleTap();
+            Invoke("ExecuteScheduledSingleTap", m_SingleTapBufferTime);
+        }
+
+        private void CancelScheduledSingleTap()
+        {
+            CancelInvoke("ExecuteScheduledSingleTap");
+        }
+
+        private void ExecuteScheduledSingleTap()
         {
             if (Time.time - m_LastTapTime >= m_TapCooldown)
             {
@@ -410,12 +459,10 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
                 {
                     if (m_ReverseTurnDirections)
                     {
-                        Debug.Log("Pinch Tap Event: Hand Palm-Down -> Turn Right (Reversed)");
                         OnTurnRightTriggered?.Invoke();
                     }
                     else
                     {
-                        Debug.Log("Pinch Tap Event: Hand Palm-Down -> Turn Left");
                         OnTurnLeftTriggered?.Invoke();
                     }
                 }
@@ -423,18 +470,15 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
                 {
                     if (m_ReverseTurnDirections)
                     {
-                        Debug.Log("Pinch Tap Event: Hand Palm-Up -> Turn Left (Reversed)");
                         OnTurnLeftTriggered?.Invoke();
                     }
                     else
                     {
-                        Debug.Log("Pinch Tap Event: Hand Palm-Up -> Turn Right");
                         OnTurnRightTriggered?.Invoke();
                     }
                 }
                 else
                 {
-                    Debug.Log("Pinch Tap Event: Hand Vertical Single-Tap -> Teleport");
                     ExecuteTeleportRayToggle();
                 }
             }
@@ -445,11 +489,12 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
             if (!m_RayIsActive)
             {
                 m_RayIsActive = true;
+                m_RayActivatedTime = Time.time;
                 if (m_TeleportRay != null)
                 {
                     m_TeleportRay.SetActive(true);
                 }
-                Debug.Log("Teleport ray enabled.");
+                Debug.Log("[Locomotion] Teleport ray enabled.");
             }
             else
             {
@@ -459,7 +504,7 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
                     m_TeleportRay.SetActive(false);
                 }
                 OnTeleportTriggered?.Invoke();
-                Debug.Log("Teleport executed.");
+                Debug.Log("[Locomotion] Teleport executed.");
             }
         }
     }

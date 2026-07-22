@@ -1,4 +1,6 @@
 using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.XR.Hands;
 using UnityEngine.XR.Interaction.Toolkit.Locomotion;
 using Unity.XR.CoreUtils;
 using System.IO;
@@ -6,95 +8,110 @@ using System.IO;
 namespace UnityEngine.XR.Hands.Samples.GestureSample
 {
     /// <summary>
-    /// Locomotion provider that automatically moves the player forward in their gaze direction.
-    /// Includes enhanced comfort camera bobbing and auto-detects user footstep audio clips.
-    /// Immediately stops footstep audio playback when walking stops.
+    /// Dedicated Forward Walk Locomotion Provider:
+    /// - Requires Thumbs-UP pose + Double-Tap and Hold within 3.0 seconds to start walking.
+    /// - Moves player forward in gaze direction with camera bobbing and footsteps.wav audio.
+    /// - Instantly stops movement and cuts off audio on release.
     /// </summary>
     [AddComponentMenu("XR/Locomotion/Gesture Move Forward", 12)]
     [ExecuteAlways]
     public class GestureMoveForward : LocomotionProvider
     {
+        [Header("Hand Tracking Gesture Integration")]
+        [SerializeField]
+        [Tooltip("The XRHandTrackingEvents component to receive updated joint data.")]
+        private XRHandTrackingEvents m_HandTrackingEvents;
+
+        [SerializeField]
+        [Tooltip("Double tap detection window in seconds (standard: 3.0s).")]
+        private float m_DoubleTapTimeWindow = 3.0f;
+
+        [SerializeField]
+        [Tooltip("Pinch distance threshold in meters.")]
+        private float m_PinchThreshold = 0.05f; // 5.0 cm
+
+        [SerializeField]
+        [Tooltip("Pinch release threshold in meters.")]
+        private float m_ReleaseThreshold = 0.065f; // 6.5 cm
+
         [Header("Movement Settings")]
         [SerializeField]
-        [Tooltip("Walking speed in meters per second.")]
         private float m_MoveSpeed = 1.5f;
 
         [Header("Ground Constraints")]
         [SerializeField]
-        [Tooltip("If enabled, bypasses the ground edge check so you can walk anywhere (even in the air or off platforms).")]
         private bool m_BypassGroundCheck = true;
 
         [SerializeField]
-        [Tooltip("Layer mask representing walkable ground. Set to 'Everything' by default.")]
         private LayerMask m_GroundLayer = ~0;
 
         [SerializeField]
-        [Tooltip("Buffer distance beyond character radius to check for floor presence.")]
         private float m_EdgeBufferDistance = 0.1f;
 
         [Header("Comfort Camera Bobbing")]
         [SerializeField]
-        [Tooltip("How much the camera moves up and down (in meters). Default: 0.038m (3.8 cm).")]
-        private float m_BobbingAmount = 0.038f; // 3.8 cm
+        private float m_BobbingAmount = 0.038f;
 
         [SerializeField]
-        [Tooltip("Speed of the walking cadence bobbing.")]
         private float m_BobbingSpeed = 8.5f;
 
         [Header("Footstep Audio Settings")]
         [SerializeField]
-        [Tooltip("Enable or disable footstep audio during walking.")]
         private bool m_PlayFootstepSounds = true;
 
         [SerializeField]
-        [Tooltip("Selected footstep audio clip.")]
         private AudioClip m_FootstepClip;
 
         [SerializeField]
         [Range(0f, 1f)]
-        [Tooltip("Volume of footstep sounds.")]
         private float m_FootstepVolume = 0.6f;
 
         [SerializeField]
         [Range(0.1f, 2.0f)]
-        [Tooltip("Pitch / playback speed scale of footstep sounds.")]
         private float m_FootstepPitch = 1.0f;
 
         [SerializeField]
-        [Tooltip("Minimum time in seconds between consecutive footstep triggers.")]
         private float m_FootstepCooldown = 0.4f;
 
         [Header("Required References")]
         [SerializeField]
-        [Tooltip("The Character Controller component on your XR Origin.")]
         private CharacterController m_CharacterController;
 
         [SerializeField]
-        [Tooltip("The Camera Offset transform (parent of Main Camera) to apply bobbing onto.")]
         private Transform m_CameraOffset;
 
         [SerializeField]
-        [Tooltip("The Main Camera transform to read gaze direction.")]
         private Transform m_MainCamera;
+
+        [Header("Walk Events")]
+        public UnityEvent OnWalkStarted;
+        public UnityEvent OnWalkStopped;
 
         private bool m_IsMoving = false;
         private float m_BobbingTimer = 0f;
         private Vector3 m_OriginalOffsetPos;
         private bool m_HasSavedOriginalPos = false;
 
-        // Audio state
         private AudioSource m_AudioSource;
         private float m_PreviousBobbingSin = 0f;
         private float m_LastFootstepTime = 0f;
-
-        // Gravity physics state
         private float m_VerticalVelocity = 0f;
         private const float k_Gravity = -9.81f;
-        private float m_LastEdgeLogTime = 0f;
+
+        // Double-Tap and Hold State Machine
+        private bool m_IsPinching = false;
+        private bool m_HasFirstTapReleased = false;
+        private float m_LastReleaseTime = 0f;
+        private bool m_IsDoubleTapHoldActive = false;
 
         protected override void Awake()
         {
             base.Awake();
+
+            if (m_HandTrackingEvents == null)
+            {
+                m_HandTrackingEvents = FindFirstObjectByType<XRHandTrackingEvents>();
+            }
 
             if (m_CharacterController == null)
             {
@@ -104,10 +121,7 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
             if (m_MainCamera == null)
             {
                 var cam = Camera.main;
-                if (cam != null)
-                {
-                    m_MainCamera = cam.transform;
-                }
+                if (cam != null) m_MainCamera = cam.transform;
             }
 
             if (m_CameraOffset == null && m_MainCamera != null)
@@ -125,22 +139,13 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
                 m_OriginalOffsetPos = m_CameraOffset.localPosition;
                 m_HasSavedOriginalPos = true;
             }
-            else
-            {
-                Debug.LogWarning("GestureMoveForward: Camera Offset reference is missing. Head bobbing will be disabled.", this);
-            }
 
             var xrOrigin = GetComponentInParent<XROrigin>();
-            if (xrOrigin == null)
-            {
-                xrOrigin = FindFirstObjectByType<XROrigin>();
-            }
+            if (xrOrigin == null) xrOrigin = FindFirstObjectByType<XROrigin>();
 
             if (xrOrigin != null)
             {
                 xrOrigin.RequestedTrackingOriginMode = XROrigin.TrackingOriginMode.Floor;
-                Debug.Log("[GestureMoveForward] Calibrated XR Origin Tracking Origin Mode to Floor to align player on the ground.");
-                
                 m_OriginalOffsetPos.y = 0f;
                 if (m_CameraOffset != null)
                 {
@@ -151,15 +156,38 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
             EnsureAudioSource();
         }
 
-        void OnValidate()
+        protected override void OnEnable()
         {
-            EnsureAudioSource();
+            base.OnEnable();
+            if (m_HandTrackingEvents != null)
+            {
+                m_HandTrackingEvents.jointsUpdated.AddListener(OnJointsUpdated);
+            }
+            ResetDoubleTapState();
         }
 
         protected override void OnDisable()
         {
             base.OnDisable();
+            if (m_HandTrackingEvents != null)
+            {
+                m_HandTrackingEvents.jointsUpdated.RemoveListener(OnJointsUpdated);
+            }
             StopMovement();
+            ResetDoubleTapState();
+        }
+
+        void OnValidate()
+        {
+            EnsureAudioSource();
+        }
+
+        private void ResetDoubleTapState()
+        {
+            m_IsPinching = false;
+            m_HasFirstTapReleased = false;
+            m_LastReleaseTime = 0f;
+            m_IsDoubleTapHoldActive = false;
         }
 
         private void EnsureAudioSource()
@@ -172,7 +200,7 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
                     m_AudioSource = gameObject.AddComponent<AudioSource>();
                 }
                 m_AudioSource.playOnAwake = false;
-                m_AudioSource.spatialBlend = 0f; // 2D stereo audio for clean VR playback
+                m_AudioSource.spatialBlend = 0f;
             }
 
 #if UNITY_EDITOR
@@ -199,23 +227,99 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
                             {
                                 string rel = "Assets" + f.Substring(Application.dataPath.Length).Replace('\\', '/');
                                 m_FootstepClip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(rel);
-                                if (m_FootstepClip != null)
-                                {
-                                    Debug.Log($"[GestureMoveForward] Auto-detected user footstep audio clip: {rel}");
-                                    break;
-                                }
+                                if (m_FootstepClip != null) break;
                             }
                         }
                     }
                 }
-
-                if (m_FootstepClip == null)
-                {
-                    string fallbackPath = "Assets/VRtuto/Audio/FormalShoeFootstep.wav";
-                    m_FootstepClip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(fallbackPath);
-                }
             }
 #endif
+        }
+
+        private void OnJointsUpdated(XRHandJointsUpdatedEventArgs args)
+        {
+            if (!m_HandTrackingEvents.handIsTracked)
+            {
+                if (m_IsMoving) StopMovement();
+                ResetDoubleTapState();
+                return;
+            }
+
+            var hand = args.hand;
+            var thumbJoint = hand.GetJoint(XRHandJointID.ThumbTip);
+            var indexJoint = hand.GetJoint(XRHandJointID.IndexTip);
+
+            if (thumbJoint.TryGetPose(out Pose thumbPose) && indexJoint.TryGetPose(out Pose indexPose))
+            {
+                float distance = Vector3.Distance(thumbPose.position, indexPose.position);
+
+                bool isPinchingNow = false;
+                if (!m_IsPinching && distance <= m_PinchThreshold)
+                {
+                    isPinchingNow = true;
+                }
+                else if (m_IsPinching && distance < m_ReleaseThreshold)
+                {
+                    isPinchingNow = true;
+                }
+
+                bool isVertical = false;
+                var palmJoint = hand.GetJoint(XRHandJointID.Palm);
+                if (palmJoint.TryGetPose(out Pose palmPose))
+                {
+                    Vector3 palmNormal = palmPose.rotation * Vector3.up;
+                    float dot = Vector3.Dot(palmNormal.normalized, Vector3.up);
+                    isVertical = (dot >= -0.5f && dot <= 0.5f);
+                }
+
+                if (isPinchingNow && !m_IsPinching)
+                {
+                    // Pinch began
+                    m_IsPinching = true;
+
+                    if (isVertical)
+                    {
+                        if (m_HasFirstTapReleased && (Time.time - m_LastReleaseTime <= m_DoubleTapTimeWindow))
+                        {
+                            // Success: Double-tap detected, and now holding
+                            m_IsDoubleTapHoldActive = true;
+                            StartMovement();
+                        }
+                    }
+                }
+                else if (!isPinchingNow && m_IsPinching)
+                {
+                    // Pinch released
+                    m_IsPinching = false;
+
+                    if (m_IsDoubleTapHoldActive)
+                    {
+                        m_IsDoubleTapHoldActive = false;
+                        StopMovement();
+                        m_HasFirstTapReleased = false; // Reset sequence
+                    }
+                    else
+                    {
+                        if (isVertical)
+                        {
+                            m_HasFirstTapReleased = true;
+                            m_LastReleaseTime = Time.time;
+                        }
+                        else
+                        {
+                            m_HasFirstTapReleased = false;
+                        }
+                    }
+                }
+
+                // If vertical orientation is lost during a walk, stop walking immediately
+                if (m_IsDoubleTapHoldActive && !isVertical)
+                {
+                    m_IsDoubleTapHoldActive = false;
+                    StopMovement();
+                    ResetDoubleTapState();
+                }
+            }
         }
 
         private void TriggerFootstepSound()
@@ -233,31 +337,15 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
             }
         }
 
-        public void ToggleMovement()
-        {
-            if (m_IsMoving)
-            {
-                StopMovement();
-            }
-            else
-            {
-                StartMovement();
-            }
-        }
-
         public void StartMovement()
         {
-            if (m_CharacterController == null || m_MainCamera == null)
-            {
-                Debug.LogError("GestureMoveForward: Missing Character Controller or Main Camera references!", this);
-                return;
-            }
-
+            if (m_CharacterController == null || m_MainCamera == null) return;
             m_IsMoving = true;
             m_BobbingTimer = 0f;
             m_PreviousBobbingSin = 0f;
             m_LastFootstepTime = 0f;
-            Debug.Log("Locomotion: Gesture Walking Started.");
+            OnWalkStarted?.Invoke();
+            Debug.Log("[GestureMoveForward] Forward Walk Started via Thumbs-Up Double-Tap & Hold.");
         }
 
         public void StopMovement()
@@ -265,19 +353,14 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
             if (m_IsMoving)
             {
                 m_IsMoving = false;
-                if (m_AudioSource != null)
-                {
-                    m_AudioSource.Stop();
-                }
+                if (m_AudioSource != null) m_AudioSource.Stop();
                 TryEndLocomotion();
-                Debug.Log("Locomotion: Gesture Walking Stopped.");
+                OnWalkStopped?.Invoke();
+                Debug.Log("[GestureMoveForward] Forward Walk Stopped.");
             }
             else
             {
-                if (m_AudioSource != null)
-                {
-                    m_AudioSource.Stop();
-                }
+                if (m_AudioSource != null) m_AudioSource.Stop();
             }
         }
 
@@ -300,7 +383,6 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
                 TryStartLocomotionImmediately();
 
                 Vector3 moveDir = Vector3.ProjectOnPlane(m_MainCamera.forward, Vector3.up).normalized;
-
                 float lookaheadDistance = m_CharacterController.radius + m_EdgeBufferDistance;
                 Vector3 checkOrigin = transform.position + moveDir * lookaheadDistance + Vector3.up * 0.2f;
                 
@@ -333,22 +415,7 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
                 }
                 else
                 {
-                    if (Time.time - m_LastEdgeLogTime > 2.0f)
-                    {
-                        Debug.LogWarning($"[GestureMoveForward] Movement blocked! Ground check failed (no walkable floor detected ahead). checkOrigin: {checkOrigin}. Set 'Bypass Ground Check' to true in inspector to disable this safety constraint.", this);
-                        m_LastEdgeLogTime = Time.time;
-                    }
-
                     m_CharacterController.Move(new Vector3(0f, m_VerticalVelocity, 0f) * Time.deltaTime);
-
-                    if (m_CameraOffset != null && m_HasSavedOriginalPos && m_CameraOffset.localPosition != m_OriginalOffsetPos)
-                    {
-                        m_CameraOffset.localPosition = Vector3.MoveTowards(
-                            m_CameraOffset.localPosition, 
-                            m_OriginalOffsetPos, 
-                            Time.deltaTime * 0.2f
-                        );
-                    }
                 }
             }
             else
@@ -356,15 +423,6 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
                 if (!m_CharacterController.isGrounded)
                 {
                     m_CharacterController.Move(new Vector3(0f, m_VerticalVelocity, 0f) * Time.deltaTime);
-                }
-
-                if (m_CameraOffset != null && m_HasSavedOriginalPos && m_CameraOffset.localPosition != m_OriginalOffsetPos)
-                {
-                    m_CameraOffset.localPosition = Vector3.MoveTowards(
-                        m_CameraOffset.localPosition, 
-                        m_OriginalOffsetPos, 
-                        Time.deltaTime * 0.2f
-                    );
                 }
 
                 if (m_AudioSource != null && m_AudioSource.isPlaying)

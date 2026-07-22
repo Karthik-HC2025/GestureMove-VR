@@ -3582,7 +3582,7 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 558498187}
   m_CullTransparentMesh: 1
---- !u!114 &576726586
+--- !u!114 &576726587
 MonoBehaviour:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -3591,21 +3591,154 @@ MonoBehaviour:
   m_GameObject: {fileID: 229922400}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6cfe4b1b94dd83c409d8c5506c7ce16a, type: 3}
+  m_Script: {fileID: 11500000, guid: 4571df6e9a6bdd6429e1d063a5b4989e, type: 3}
   m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::UnityEngine.XR.Hands.Samples.GestureSample.PinchTapTeleportController
+  m_EditorClassIdentifier: Assembly-CSharp::UnityEngine.XR.Hands.Samples.GestureSample.GestureMoveForward
+  m_Mediator: {fileID: 1373153107}
+  m_TransformationPriority: 0
+  m_HandTrackingEvents: {fileID: 438279974}
+  m_DoubleTapTimeWindow: 3
+  m_PinchThreshold: 0.05
+  m_ReleaseThreshold: 0.065
+  m_MoveSpeed: 1.5
+  m_BypassGroundCheck: 1
+  m_GroundLayer:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  m_EdgeBufferDistance: 0.1
+  m_BobbingAmount: 0.015
+  m_BobbingSpeed: 8
+  m_PlayFootstepSounds: 1
+  m_FootstepClip: {fileID: 8300000, guid: 97edcba4ff2384145855ea30c82159ec, type: 3}
+  m_FootstepVolume: 0.6
+  m_FootstepPitch: 1
+  m_FootstepCooldown: 0.4
+  m_CharacterController: {fileID: 1373153111}
+  m_CameraOffset: {fileID: 1373153108}
+  m_MainCamera: {fileID: 1373153109}
+  OnWalkStarted:
+    m_PersistentCalls:
+      m_Calls: []
+  OnWalkStopped:
+    m_PersistentCalls:
+      m_Calls: []
+--- !u!82 &576726590
+AudioSource:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 229922400}
+  m_Enabled: 1
+  serializedVersion: 4
+  OutputAudioMixerGroup: {fileID: 0}
+  m_audioClip: {fileID: 0}
+  m_Resource: {fileID: 0}
+  m_PlayOnAwake: 0
+  m_Volume: 1
+  m_Pitch: 1
+  Loop: 0
+  Mute: 0
+  Spatialize: 0
+  SpatializePostEffects: 0
+  Priority: 128
+  DopplerLevel: 1
+  MinDistance: 1
+  MaxDistance: 500
+  Pan2D: 0
+  rolloffMode: 0
+  BypassEffects: 0
+  BypassListenerEffects: 0
+  BypassReverbZones: 0
+  rolloffCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    - serializedVersion: 3
+      time: 1
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  panLevelCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  spreadCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 0
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+  reverbZoneMixCustomCurve:
+    serializedVersion: 2
+    m_Curve:
+    - serializedVersion: 3
+      time: 0
+      value: 1
+      inSlope: 0
+      outSlope: 0
+      tangentMode: 0
+      weightedMode: 0
+      inWeight: 0.33333334
+      outWeight: 0.33333334
+    m_PreInfinity: 2
+    m_PostInfinity: 2
+    m_RotationOrder: 4
+--- !u!114 &576726591
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 229922400}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4daf5bcb9d04c684a96b819f4548da88, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::UnityEngine.XR.Hands.Samples.GestureSample.HandTeleportController
   m_HandTrackingEvents: {fileID: 438279974}
   m_TeleportRay: {fileID: 600263232}
-  m_PinchThreshold: 0.038
-  m_ReleaseThreshold: 0.048
-  m_LeftTurnDotThreshold: -0.5
-  m_RightTurnDotThreshold: 0.5
-  m_ReverseTurnDirections: 1
+  m_PalmUpPoseAsset: {fileID: 11400000, guid: 7b7457c2acca91c488c41c80dc53b580, type: 2}
+  m_PinchThreshold: 0.035
+  m_ReleaseThreshold: 0.05
   m_TapCooldown: 0.25
-  m_DebounceFrames: 3
-  m_ReleaseDebounceFrames: 10
-  m_MaxTrackLossFrames: 10
-  m_HoldDurationThreshold: 0.5
+  m_DebounceFrames: 2
+  m_ReleaseDebounceFrames: 3
   OnTeleportTriggered:
     m_PersistentCalls:
       m_Calls:
@@ -3621,28 +3754,24 @@ MonoBehaviour:
           m_StringArgument: 
           m_BoolArgument: 0
         m_CallState: 2
-  OnWalkStarted:
-    m_PersistentCalls:
-      m_Calls: []
-  OnWalkStopped:
-    m_PersistentCalls:
-      m_Calls: []
-  OnDoubleTapWalkToggle:
-    m_PersistentCalls:
-      m_Calls:
-      - m_Target: {fileID: 576726587}
-        m_TargetAssemblyTypeName: UnityEngine.XR.Hands.Samples.GestureSample.GestureMoveForward,
-          Assembly-CSharp
-        m_MethodName: ToggleMovement
-        m_Mode: 1
-        m_Arguments:
-          m_ObjectArgument: {fileID: 0}
-          m_ObjectArgumentAssemblyTypeName: UnityEngine.Object, UnityEngine
-          m_IntArgument: 0
-          m_FloatArgument: 0
-          m_StringArgument: 
-          m_BoolArgument: 0
-        m_CallState: 2
+--- !u!114 &576726592
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 229922400}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 411530283d2d0a14b80fbc669b700045, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::UnityEngine.XR.Hands.Samples.GestureSample.HandSnapTurnController
+  m_HandTrackingEvents: {fileID: 438279974}
+  m_PinchThreshold: 0.05
+  m_ReleaseThreshold: 0.065
+  m_LeftTurnDotThreshold: -0.4
+  m_RightTurnDotThreshold: 0.4
+  m_TapCooldown: 0.25
   OnTurnLeftTriggered:
     m_PersistentCalls:
       m_Calls:
@@ -3675,31 +3804,6 @@ MonoBehaviour:
           m_StringArgument: 
           m_BoolArgument: 0
         m_CallState: 2
---- !u!114 &576726587
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 229922400}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 4571df6e9a6bdd6429e1d063a5b4989e, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::UnityEngine.XR.Hands.Samples.GestureSample.GestureMoveForward
-  m_Mediator: {fileID: 1373153107}
-  m_TransformationPriority: 0
-  m_MoveSpeed: 1.5
-  m_BypassGroundCheck: 1
-  m_GroundLayer:
-    serializedVersion: 2
-    m_Bits: 4294967295
-  m_EdgeBufferDistance: 0.1
-  m_BobbingAmount: 0.015
-  m_BobbingSpeed: 8
-  m_CharacterController: {fileID: 1373153111}
-  m_CameraOffset: {fileID: 1373153108}
-  m_MainCamera: {fileID: 1373153109}
 --- !u!1001 &600263230
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -7983,16 +8087,16 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::UnityEngine.XR.Hands.Samples.GestureSample.PinchTapTeleportController
   m_HandTrackingEvents: {fileID: 438279974}
   m_TeleportRay: {fileID: 0}
-  m_PinchThreshold: 0.02
-  m_ReleaseThreshold: 0.035
+  m_PalmUpPoseAsset: {fileID: 0}
+  m_PinchThreshold: 0.035
+  m_ReleaseThreshold: 0.05
   m_LeftTurnDotThreshold: -0.5
   m_RightTurnDotThreshold: 0.5
-  m_ReverseTurnDirections: 0
   m_TapCooldown: 0.5
   m_DebounceFrames: 3
   m_ReleaseDebounceFrames: 10
   m_MaxTrackLossFrames: 10
-  m_HoldDurationThreshold: 0.5
+  m_HoldDurationThreshold: 1
   OnTeleportTriggered:
     m_PersistentCalls:
       m_Calls:
@@ -8012,9 +8116,6 @@ MonoBehaviour:
     m_PersistentCalls:
       m_Calls: []
   OnWalkStopped:
-    m_PersistentCalls:
-      m_Calls: []
-  OnDoubleTapWalkToggle:
     m_PersistentCalls:
       m_Calls: []
   OnTurnLeftTriggered:
@@ -10014,6 +10115,10 @@ PrefabInstance:
       propertyPath: m_AnchoredPosition.y
       value: -23
       objectReference: {fileID: 0}
+    - target: {fileID: 7917674758246323947, guid: 77e7c27b2c5525e4aa8cc9f99d654486, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 8806329115733545877, guid: 77e7c27b2c5525e4aa8cc9f99d654486, type: 3}
       propertyPath: m_Name
       value: XR Origin Hands (XR Rig)
@@ -11961,10 +12066,16 @@ PrefabInstance:
     m_AddedComponents:
     - targetCorrespondingSourceObject: {fileID: 1007995941867871531, guid: 12e7c6e2a052ca344a4b1b5616e1597c, type: 3}
       insertIndex: -1
-      addedObject: {fileID: 576726586}
+      addedObject: {fileID: 576726587}
     - targetCorrespondingSourceObject: {fileID: 1007995941867871531, guid: 12e7c6e2a052ca344a4b1b5616e1597c, type: 3}
       insertIndex: -1
-      addedObject: {fileID: 576726587}
+      addedObject: {fileID: 576726590}
+    - targetCorrespondingSourceObject: {fileID: 1007995941867871531, guid: 12e7c6e2a052ca344a4b1b5616e1597c, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 576726591}
+    - targetCorrespondingSourceObject: {fileID: 1007995941867871531, guid: 12e7c6e2a052ca344a4b1b5616e1597c, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 576726592}
   m_SourcePrefab: {fileID: 100100000, guid: 12e7c6e2a052ca344a4b1b5616e1597c, type: 3}
 --- !u!224 &1463365273 stripped
 RectTransform:

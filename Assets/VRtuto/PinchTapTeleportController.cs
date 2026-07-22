@@ -1,14 +1,15 @@
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.XR.Hands;
+using UnityEngine.XR.Hands.Gestures;
 
 namespace UnityEngine.XR.Hands.Samples.GestureSample
 {
     /// <summary>
-    /// Coordinates all tap actions on the index middle joint:
-    /// - Hand Vertical (Thumbs-Up): Pinch & Hold (1.0s) to walk (stops immediately on release). Single-Tap toggles teleport ray.
-    /// - Hand Palm-Down (Horizontal): Single-Tap snap turns Left.
-    /// - Hand Palm-Up (Horizontal): Single-Tap snap turns Right.
+    /// Locomotion Controller:
+    /// - Hand Palm-UP (PalmUpPinchPose): 1st tap turns Teleport Ray ON; 2nd tap executes Teleport & turns ray OFF.
+    /// - Hand Vertical (Thumbs-UP): Pinch & Hold (1.0s) to walk forward (stops immediately on release).
+    /// - Hand Palm-DOWN: Single-tap snap turns Left.
     /// </summary>
     public class PinchTapTeleportController : MonoBehaviour
     {
@@ -21,27 +22,27 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
         [Tooltip("The Teleport Interactor (hand) GameObject to turn ON/OFF.")]
         private GameObject m_TeleportRay;
 
-        [Header("Index Middle Joint Gesture Settings")]
         [SerializeField]
-        [Tooltip("Distance in meters between thumb tip and index middle joint (Intermediate) to detect a pinch/tap.")]
-        private float m_PinchThreshold = 0.05f; // 5.0 cm
+        [Tooltip("The Palm UP Hand Pose asset for Teleportation.")]
+        private ScriptableObject m_PalmUpPoseAsset;
+
+        [Header("Pinch Settings")]
+        [SerializeField]
+        [Tooltip("Distance in meters between thumb tip and index tip to detect a pinch/tap.")]
+        private float m_PinchThreshold = 0.035f; // 3.5 cm
 
         [SerializeField]
-        [Tooltip("Distance in meters between thumb tip and index middle joint to release the pinch.")]
-        private float m_ReleaseThreshold = 0.065f; // 6.5 cm
+        [Tooltip("Distance in meters to release the pinch.")]
+        private float m_ReleaseThreshold = 0.05f; // 5.0 cm
 
         [Header("Wrist Tilt Thresholds (Palm Normal Y-Axis)")]
         [SerializeField]
-        [Tooltip("Dot product threshold below which the hand is horizontal palm-down (turning left).")]
-        private float m_LeftTurnDotThreshold = -0.5f; // Palm facing down
+        [Tooltip("Dot product threshold below which the hand is palm-down.")]
+        private float m_LeftTurnDotThreshold = -0.4f; // Palm facing down
 
         [SerializeField]
-        [Tooltip("Dot product threshold above which the hand is horizontal palm-up (turning right).")]
-        private float m_RightTurnDotThreshold = 0.5f; // Palm facing up
-
-        [SerializeField]
-        [Tooltip("Toggle this checkbox if left/right turns are swapped on your headset/rig.")]
-        private bool m_ReverseTurnDirections = false;
+        [Tooltip("Dot product threshold above which the hand is palm-up.")]
+        private float m_RightTurnDotThreshold = 0.4f; // Palm facing up
 
         [Header("Cooldown & Debounce")]
         [SerializeField]
@@ -49,23 +50,23 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
         private float m_TapCooldown = 0.25f; // 250 ms cooldown
 
         [SerializeField]
-        [Tooltip("Number of consecutive frames a pinch must be held to register (filters out jitter).")]
-        private int m_DebounceFrames = 3;
+        [Tooltip("Number of consecutive frames a pinch must be held to register.")]
+        private int m_DebounceFrames = 2;
 
         [SerializeField]
-        [Tooltip("Number of consecutive frames a release must be held to register (filters out jitter).")]
-        private int m_ReleaseDebounceFrames = 10;
+        [Tooltip("Number of consecutive frames a release must be held to register.")]
+        private int m_ReleaseDebounceFrames = 3;
 
         [SerializeField]
-        [Tooltip("Number of consecutive frames to allow tracking loss before releasing the pinch.")]
+        [Tooltip("Number of consecutive frames to allow tracking loss before releasing.")]
         private int m_MaxTrackLossFrames = 10;
 
         [SerializeField]
         [Tooltip("Time in seconds of continuous holding to trigger the walk movement.")]
-        private float m_HoldDurationThreshold = 1.0f; // 1.0 second hold
+        private float m_HoldDurationThreshold = 1.0f; // 1.0 second hold for walk
 
         [Header("Unified Events Routing")]
-        [Tooltip("Fires on single-tap in vertical state to execute teleportation.")]
+        [Tooltip("Fires on single-tap in Palm-UP state to execute teleportation.")]
         public UnityEvent OnTeleportTriggered;
 
         [Tooltip("Fires when pinch-and-hold starts in vertical state to start movement.")]
@@ -73,9 +74,6 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
 
         [Tooltip("Fires when pinch-and-hold is released to stop movement.")]
         public UnityEvent OnWalkStopped;
-
-        [Tooltip("Legacy Walk Event binding for backwards compatibility.")]
-        public UnityEvent OnDoubleTapWalkToggle;
 
         [Tooltip("Fires on single-tap in palm-down state to turn Left.")]
         public UnityEvent OnTurnLeftTriggered;
@@ -85,7 +83,6 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
 
         private bool m_IsPinching = false;
         private bool m_RayIsActive = false;
-        private bool m_HasReleasedOnce = false;
         
         // Debounce counters
         private int m_PinchFrameCount = 0;
@@ -99,11 +96,30 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
         private float m_PressStartTime = 0f;
         private bool m_HoldActionTriggered = false;
 
+        // ScriptableObject Pose reference cast
+        private XRHandPose m_HandPose;
+        private XRHand m_CurrentHand;
+
         void Awake()
         {
             if (m_HandTrackingEvents == null)
             {
                 m_HandTrackingEvents = GetComponentInParent<XRHandTrackingEvents>();
+            }
+
+            CachePoseAsset();
+        }
+
+        void OnValidate()
+        {
+            CachePoseAsset();
+        }
+
+        private void CachePoseAsset()
+        {
+            if (m_PalmUpPoseAsset != null)
+            {
+                m_HandPose = m_PalmUpPoseAsset as XRHandPose;
             }
         }
 
@@ -114,17 +130,15 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
                 m_TeleportRay.SetActive(false);
             }
 
+            CachePoseAsset();
+
             if (m_HandTrackingEvents == null)
             {
-                Debug.LogError("[PinchTapTeleportController] ERROR: Hand Tracking Events reference is NULL! You MUST assign it in the Inspector for this script to work.", this);
-            }
-            else if (!m_HandTrackingEvents.gameObject.activeInHierarchy)
-            {
-                Debug.LogError($"[PinchTapTeleportController] ERROR: Hand Tracking Events GameObject '{m_HandTrackingEvents.gameObject.name}' is DISABLED in the Hierarchy! Please enable it.", this);
+                Debug.LogError("[PinchTapTeleportController] ERROR: Hand Tracking Events reference is NULL!", this);
             }
             else
             {
-                Debug.Log($"[PinchTapTeleportController] Successfully initialized and listening to events on '{m_HandTrackingEvents.gameObject.name}'.");
+                Debug.Log($"[PinchTapTeleportController] Initialized and listening on '{m_HandTrackingEvents.gameObject.name}'.");
             }
         }
 
@@ -155,7 +169,6 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
 
             m_IsPinching = false;
             m_RayIsActive = false;
-            m_HasReleasedOnce = false;
             m_PinchFrameCount = 0;
             m_ReleaseFrameCount = 0;
             m_TrackLossFrameCount = 0;
@@ -184,22 +197,16 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
             return false;
         }
 
-        private bool TryGetIndexMiddleJointPose(XRHand hand, out Pose pose)
+        private bool TryGetIndexTipPose(XRHand hand, out Pose pose)
         {
-            var pipJoint = hand.GetJoint(XRHandJointID.IndexIntermediate);
-            if (pipJoint.TryGetPose(out pose) && pose.position.sqrMagnitude >= 0.0001f)
+            var tipJoint = hand.GetJoint(XRHandJointID.IndexTip);
+            if (tipJoint.TryGetPose(out pose) && pose.position.sqrMagnitude >= 0.0001f)
             {
                 return true;
             }
 
-            var dipJoint = hand.GetJoint(XRHandJointID.IndexDistal);
-            if (dipJoint.TryGetPose(out pose) && pose.position.sqrMagnitude >= 0.0001f)
-            {
-                return true;
-            }
-
-            var mcpJoint = hand.GetJoint(XRHandJointID.IndexProximal);
-            if (mcpJoint.TryGetPose(out pose) && pose.position.sqrMagnitude >= 0.0001f)
+            var interJoint = hand.GetJoint(XRHandJointID.IndexIntermediate);
+            if (interJoint.TryGetPose(out pose) && pose.position.sqrMagnitude >= 0.0001f)
             {
                 return true;
             }
@@ -221,21 +228,21 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
                 return;
             }
 
-            var hand = args.hand;
+            m_CurrentHand = args.hand;
             bool isPinchingNow = m_IsPinching;
 
             Pose thumbPose = Pose.identity;
-            Pose indexIntermediatePose = Pose.identity;
+            Pose indexTipPose = Pose.identity;
 
-            if (TryGetThumbTipPose(hand, out thumbPose) && TryGetIndexMiddleJointPose(hand, out indexIntermediatePose))
+            if (TryGetThumbTipPose(m_CurrentHand, out thumbPose) && TryGetIndexTipPose(m_CurrentHand, out indexTipPose))
             {
                 m_TrackLossFrameCount = 0;
 
-                float distance = Vector3.Distance(thumbPose.position, indexIntermediatePose.position);
+                float distance = Vector3.Distance(thumbPose.position, indexTipPose.position);
 
                 if (Time.time - m_LastLogTime > 1.0f)
                 {
-                    Debug.Log($"[Tap Sensor Debug] Dist: {(distance * 100f):F1} cm | Target: {(m_PinchThreshold * 100f):F1} cm | Release Target: {(m_ReleaseThreshold * 100f):F1} cm");
+                    Debug.Log($"[Pinch Sensor Debug] Dist: {(distance * 100f):F1} cm | Target: {(m_PinchThreshold * 100f):F1} cm");
                     m_LastLogTime = Time.time;
                 }
 
@@ -253,7 +260,7 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
                 }
 
                 bool isVertical = false;
-                var palmJoint = hand.GetJoint(XRHandJointID.Palm);
+                var palmJoint = m_CurrentHand.GetJoint(XRHandJointID.Palm);
                 Pose palmPose;
                 if (palmJoint.TryGetPose(out palmPose))
                 {
@@ -262,7 +269,7 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
                     isVertical = (dot >= m_LeftTurnDotThreshold && dot <= m_RightTurnDotThreshold);
                 }
 
-                // Check for hold threshold to start walking
+                // Check for hold threshold to start walking in vertical pose ONLY
                 if (m_IsPinching && isVertical && !m_HoldActionTriggered)
                 {
                     if (Time.time - m_PressStartTime >= m_HoldDurationThreshold)
@@ -278,14 +285,13 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
                 return;
             }
 
-            ProcessPinchState(isPinchingNow);
+            ProcessPinchState(isPinchingNow, args);
         }
 
         private void TriggerStartWalk()
         {
-            Debug.Log("Pinch Hold Event: Vertical hold threshold reached -> Walk Started");
+            Debug.Log("[Locomotion] Vertical Pinch Hold -> Walk Started");
             OnWalkStarted?.Invoke();
-            OnDoubleTapWalkToggle?.Invoke();
 
             var moveForward = FindFirstObjectByType<GestureMoveForward>();
             if (moveForward != null)
@@ -296,7 +302,7 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
 
         private void TriggerStopWalk()
         {
-            Debug.Log("Pinch Hold Event: Pinch released -> Walk Stopped");
+            Debug.Log("[Locomotion] Vertical Pinch Released -> Walk Stopped");
             OnWalkStopped?.Invoke();
 
             var moveForward = FindFirstObjectByType<GestureMoveForward>();
@@ -313,12 +319,12 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
                 m_TrackLossFrameCount++;
                 if (m_TrackLossFrameCount >= m_MaxTrackLossFrames)
                 {
-                    ProcessPinchState(false);
+                    ProcessPinchState(false, default);
                 }
             }
         }
 
-        private void ProcessPinchState(bool isPinchingNow)
+        private void ProcessPinchState(bool isPinchingNow, XRHandJointsUpdatedEventArgs args)
         {
             if (isPinchingNow)
             {
@@ -330,7 +336,7 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
                     m_IsPinching = true;
                     m_PressStartTime = Time.time;
                     m_HoldActionTriggered = false;
-                    Debug.Log("Pinch Gesture Started.");
+                    Debug.Log("[Gesture] Pinch Started.");
                 }
             }
             else
@@ -350,55 +356,31 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
                     else
                     {
                         float holdDuration = Time.time - m_PressStartTime;
-                        if (m_HasReleasedOnce && holdDuration < m_HoldDurationThreshold)
+                        if (holdDuration < m_HoldDurationThreshold)
                         {
-                            OnTapRelease();
+                            OnTapRelease(args);
                         }
                     }
                     
-                    m_HasReleasedOnce = true;
-                    Debug.Log("Pinch Gesture Released.");
-                }
-                else if (m_ReleaseFrameCount >= m_ReleaseDebounceFrames && !m_IsPinching && !m_HasReleasedOnce)
-                {
-                    m_HasReleasedOnce = true;
+                    Debug.Log("[Gesture] Pinch Released.");
                 }
             }
         }
 
-        private void OnTapRelease()
+        private void OnTapRelease(XRHandJointsUpdatedEventArgs args)
         {
             if (Time.time - m_LastTapTime >= m_TapCooldown)
             {
-                RouteTapEvent();
+                RouteTapEvent(args);
                 m_LastTapTime = Time.time;
             }
         }
 
-        private void RouteTapEvent()
+        private void RouteTapEvent(XRHandJointsUpdatedEventArgs args)
         {
-            var subsystems = new System.Collections.Generic.List<XRHandSubsystem>();
-            SubsystemManager.GetSubsystems(subsystems);
-            
-            XRHandSubsystem runningSubsystem = null;
-            for (int i = 0; i < subsystems.Count; ++i)
-            {
-                if (subsystems[i].running)
-                {
-                    runningSubsystem = subsystems[i];
-                    break;
-                }
-            }
+            if (!m_CurrentHand.isTracked) return;
 
-            if (runningSubsystem == null || m_HandTrackingEvents == null) return;
-
-            XRHand hand = m_HandTrackingEvents.handedness == Handedness.Left
-                ? runningSubsystem.leftHand
-                : runningSubsystem.rightHand;
-
-            if (!hand.isTracked) return;
-
-            var palmJoint = hand.GetJoint(XRHandJointID.Palm);
+            var palmJoint = m_CurrentHand.GetJoint(XRHandJointID.Palm);
             Pose palmPose = Pose.identity;
 
             if (palmJoint.TryGetPose(out palmPose))
@@ -406,37 +388,28 @@ namespace UnityEngine.XR.Hands.Samples.GestureSample
                 Vector3 palmNormal = palmPose.rotation * Vector3.up;
                 float dot = Vector3.Dot(palmNormal.normalized, Vector3.up);
 
-                if (dot < m_LeftTurnDotThreshold)
+                bool poseMatches = false;
+                if (m_HandPose != null && args.subsystem != null)
                 {
-                    if (m_ReverseTurnDirections)
-                    {
-                        Debug.Log("Pinch Tap Event: Hand Palm-Down -> Turn Right (Reversed)");
-                        OnTurnRightTriggered?.Invoke();
-                    }
-                    else
-                    {
-                        Debug.Log("Pinch Tap Event: Hand Palm-Down -> Turn Left");
-                        OnTurnLeftTriggered?.Invoke();
-                    }
+                    poseMatches = m_HandPose.CheckConditions(args);
                 }
-                else if (dot > m_RightTurnDotThreshold)
+
+                if (poseMatches || dot > m_RightTurnDotThreshold)
                 {
-                    if (m_ReverseTurnDirections)
-                    {
-                        Debug.Log("Pinch Tap Event: Hand Palm-Up -> Turn Left (Reversed)");
-                        OnTurnLeftTriggered?.Invoke();
-                    }
-                    else
-                    {
-                        Debug.Log("Pinch Tap Event: Hand Palm-Up -> Turn Right");
-                        OnTurnRightTriggered?.Invoke();
-                    }
-                }
-                else
-                {
-                    Debug.Log("Pinch Tap Event: Hand Vertical Single-Tap -> Teleport");
+                    // Palm-UP Pose: Trigger Teleportation
+                    Debug.Log("[Gesture] Palm-UP Pinch Tap -> Teleport Ray Toggle");
                     ExecuteTeleportRayToggle();
                 }
+                else if (dot < m_LeftTurnDotThreshold)
+                {
+                    // Palm-DOWN Pose: Trigger Snap Turn Left
+                    Debug.Log("[Gesture] Palm-DOWN Pinch Tap -> Turn Left");
+                    OnTurnLeftTriggered?.Invoke();
+                }
+            }
+            else
+            {
+                ExecuteTeleportRayToggle();
             }
         }
 
